@@ -1,0 +1,6 @@
+# Dracon Warden git filter declaration.
+# Only secret-shaped paths are encrypted; this public canary repo has none,
+# so all files stay plaintext. The declaration satisfies the warden pre-commit
+# hook without altering file contents.
+*.age filter=dracon
+secrets/** filter=dracon

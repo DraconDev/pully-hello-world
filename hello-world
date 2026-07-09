@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Pully canary service.
+
+Binds an HTTP/1.1 server to the Unix socket named by $SOCKET_PATH (default
+/run/pully-fleet/sockets/hello-world.sock) and answers every request with
+HTTP/1.1 200 OK so pully's socket-based health check (GET /health) passes.
+
+Pure Python stdlib: no build step, no dependencies — runs on any Ubuntu host
+that has python3.
+"""
+import os
+import socketserver
+
+SOCKET_PATH = os.environ.get("SOCKET_PATH", "/run/pully-fleet/sockets/hello-world.sock")
+
+RESPONSE = (
+    "HTTP/1.1 200 OK\r\n"
+    "Content-Type: text/plain\r\n"
+    "Content-Length: 2\r\n"
+    "Connection: close\r\n"
+    "\r\n"
+    "ok"
+).encode("utf-8")
+
+
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        # Drain the request line; the canary does not need to parse it.
+        try:
+            self.request.recv(4096)
+        except OSError:
+            pass
+        try:
+            self.wfile.write(RESPONSE)
+            self.wfile.flush()
+        except OSError:
+            pass
+
+
+class UnixHTTPServer(socketserver.UnixStreamServer):
+    # Allow fast restart / re-deploy by reusing the address.
+    allow_reuse_address = True
+
+
+def main() -> None:
+    sock_dir = os.path.dirname(SOCKET_PATH)
+    os.makedirs(sock_dir, exist_ok=True)
+    # Remove a stale socket left by a previous instance.
+    try:
+        os.unlink(SOCKET_PATH)
+    except FileNotFoundError:
+        pass
+
+    httpd = UnixHTTPServer(SOCKET_PATH, Handler)
+    print(f"hello-world listening on unix socket {SOCKET_PATH}", flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        try:
+            os.unlink(SOCKET_PATH)
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    main()
